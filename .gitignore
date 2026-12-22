@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+*.tmp
+data/
+.ipynb_checkpoints/
+.pytest_cache/
+*.aux
+*.log
+*.out
+*.fls
+*.fdb_latexmk

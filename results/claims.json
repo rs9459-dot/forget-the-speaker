@@ -1,0 +1,25 @@
+{
+ "8": {
+  "george": 0.44,
+  "jackson": 0.18,
+  "lucas": 0.3,
+  "nicolas": 0.1,
+  "theo": 0.68,
+  "yweweler": 0.38
+ },
+ "6": {
+  "george": 0.16,
+  "jackson": 0.1,
+  "lucas": 0.72,
+  "nicolas": 0.18,
+  "theo": 0.6,
+  "yweweler": 0.08
+ },
+ "lucas_8_as_6": {
+  "with_pause": 0.38095238095238093,
+  "n_pause": 7,
+  "without_pause": 0.4999999999999999,
+  "n_no": 18
+ },
+ "corr_probe_vs_new_voice": -0.35973111355064225
+}

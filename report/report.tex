@@ -1,0 +1,153 @@
+\documentclass[10pt]{article}
+\usepackage[letterpaper,margin=0.95in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,microtype,graphicx,booktabs,amsmath,xcolor,caption,titlesec,enumitem}
+\usepackage[colorlinks=true,allcolors=blue!55!black]{hyperref}
+\captionsetup{font=small,labelfont=bf}
+\titlespacing*{\section}{0pt}{9pt}{4pt}\titlespacing*{\subsection}{0pt}{6pt}{3pt}
+\titlespacing*{\paragraph}{0pt}{5pt}{0.7em}
+\setlist{nosep,leftmargin=1.4em}
+\graphicspath{{figures/}}
+\newcommand{\todo}[1]{\textcolor{red}{[#1]}}
+\begin{document}
+\begin{center}
+{\LARGE\bfseries To Understand New People, Should a Speech\\[2pt] Recognizer Forget Who Is Speaking?\par}\vspace{7pt}
+{\large Rhea Shastri} (\texttt{rs9459@nyu.edu})\\[2pt]
+CS-GY 6953 Deep Learning, Project 3, Fall 2026\\[2pt]
+Code: \url{https://github.com/rs9459-dot/forget-the-speaker}
+\end{center}
+\begin{abstract}\noindent
+A small spoken-digit recognizer trained on five people is 98\% accurate on those people and only 82\% accurate on a sixth. A popular idea is to close this gap with adversarial training that makes the network ``forget'' the speaker. We test it by always evaluating on a voice the model has never heard, across six speakers and three seeds. It does not help, and it does not forget. During training the adversary falls to chance, but a fresh linear classifier then reads the speaker from the same features with 96\% accuracy, up from 76\% without any adversary. Training the adversary ten times harder reduces this leak but never below the baseline, and still does not improve recognition. Our own proposal, imitating new voices by warping the frequency axis, also fails, and hurts when strong. Simple masking helps on all six speakers (+3.3 points). What matters far more is real variety: with the number of training clips held fixed, going from one training voice to five raises accuracy on a new voice from 51\% to 77\%.
+\end{abstract}
+
+\section{Introduction}
+Speech recognizers are trained on some people and used by others. If a network ties its idea of a word to the voices it was trained on, it will look excellent in testing and fail on the next user. An appealing remedy is to remove speaker identity from the network's internal features: what the features do not contain, the classifier cannot depend on. Domain-adversarial training \cite{ganin2016} offers a simple way to do this. We ask:
+\begin{quote}\itshape
+Does making a speech recognizer forget the speaker help it understand new speakers, or is it better to show it more variety?
+\end{quote}
+We expected forgetting to help a little and artificial voice variety to help more. Neither happened.
+
+\paragraph{Summary of findings.}
+\begin{itemize}
+\item \textbf{The gap is real.} The baseline scores 98.2\% on familiar voices and 81.8\% on a new one.
+\item \textbf{Forgetting does not help.} Without augmentation, all adversarial variants score 0.9 to 3.6 points \emph{below} the baseline on new voices. Doing the exact opposite, training the network to \emph{remember} the speaker, gives about the same result.
+\item \textbf{Forgetting does not happen.} The adversary is fooled, but the speaker becomes \emph{easier} to read from the features, not harder.
+\item \textbf{Variety helps if it is real.} More training voices give large gains at equal data. Our synthetic voices do not.
+\end{itemize}
+
+\section{Related work}
+Ganin et al.\ \cite{ganin2016} introduced the domain-adversarial neural network (DANN), in which a gradient-reversal layer trains features to confuse a domain classifier. Their setting uses unlabeled examples from the target domain. Meng et al.\ \cite{meng2018} applied the idea to speech with speakers as domains and reported lower word error rates on noisy speech. Adi et al.\ \cite{adi2019} compared adversarial and multi-task (speaker-predicting) training for speech recognition. They note that the two methods push in opposite directions, and that deep models trained on large datasets already become fairly speaker-invariant on their own. We repeat their comparison at small scale, where that invariance should not be taken for granted.
+
+Elazar and Goldberg \cite{elazar2018} showed for text that an adversary at chance does not mean the information is gone, since a classifier trained afterwards can still recover it. We run the same check on speech. On the augmentation side, vocal tract length perturbation \cite{jaitly2013} randomly warps the frequency axis to imitate different speakers, and SpecAugment \cite{park2019} masks random bands of time and frequency. Gulrajani and Lopez-Paz \cite{gulrajani2021} found that carefully tuned ordinary training is hard to beat across domain-generalization benchmarks.
+
+\section{Method}
+\paragraph{Data.} The Free Spoken Digit Dataset \cite{fsdd} has 3000 recordings at 8\,kHz: six speakers saying each digit 50 times. We convert each clip to a log-mel image with 40 frequency bands and 64 frames (0.8\,s, centered, padded or cropped).
+
+\paragraph{Evaluation protocol.} We hold out one speaker at a time and train on the other five. For the training speakers, recordings 10 to 49 of each digit are used for training (2000 clips), 5 to 9 for validation (250) and 0 to 4 for the \emph{familiar-voice} test (250). For the held-out speaker, recordings 0 to 24 form the \emph{new-voice} test (250). Recordings 25 to 49 are given without labels to the one method that adapts to the target speaker, and are unused otherwise. Every method runs on all six folds with three seeds, which is 18 runs per method.
+
+\paragraph{Statistics.} Three seeds on the same voice are not three independent voices, so we average over seeds first and treat the six speakers as the sample. We report how many speakers improve and an exact two-sided sign-flip test on the paired differences. With six speakers its smallest possible value is 0.03. We make no correction for testing many methods, so these values are descriptive.
+
+\paragraph{Baseline.} A convolutional network with three strided layers (16, 32 and 64 channels, batch normalization) feeds a 64-dimensional feature vector and a linear digit classifier. The recognizer has about 106{,}000 parameters. All methods use 800 steps of AdamW, batch size 64, a one-cycle schedule peaking at $2\times10^{-3}$, and weight decay $10^{-2}$. The architecture, step count and data are the same for every method. We use the final weights, with no early stopping.
+
+\paragraph{Forgetting and remembering.} A second classifier (one hidden layer) predicts which training speaker produced the clip. Its gradient is multiplied by $-\lambda$ before it reaches the encoder, ramping up during training as in \cite{ganin2016}. With $\lambda>0$ the encoder is trained to \emph{forget} the speaker. With $\lambda=-1$ the same network is trained to \emph{remember}, which controls for the extra classifier and loss. \emph{Forget, unlabeled target} is the original DANN setting: the adversary separates training speakers from unlabeled clips of the new speaker. It sees extra data that the other methods do not.
+
+\paragraph{Our alternative: add variety instead of removing identity.} \emph{Voice warp} stretches the mel axis of each training clip by a random factor in $[1-w,1+w]$ and shifts it by up to $w/2$ of half the axis, a simplified form of \cite{jaitly2013}. \emph{Masking} hides one random frequency band (up to 10 of 40) and one time band (up to 16 of 64) in the style of \cite{park2019}. It is the control: it also regularizes, but does not imitate a voice. \emph{Mean normalization} subtracts each clip's average spectrum, a classic way to remove microphone effects.
+
+\paragraph{Measuring what is forgotten.} After training we freeze the encoder and train \emph{new} speaker classifiers on its features, one linear and one with a hidden layer. They are fitted on training clips and scored on the familiar-voice test clips. Chance is 20\%.
+
+\paragraph{What was tuned.} Method settings were fixed in advance rather than tuned, because choosing them by new-voice accuracy would leak the test speaker. We looked at a few pilot runs (mostly on \emph{george}) to check stability and speed, which led us to replace pooling with strided convolutions. Runs marked $\dagger$ were designed after seeing the main results, to test specific objections to them.
+
+\section{Results}
+\subsection{Does forgetting help on new voices?}
+\begin{table}[t]\centering\small
+\caption{Digit accuracy (\%) over six held-out speakers and three seeds. ``Worst'' is the hardest new speaker. Difference, speakers improved and $p$ compare new-voice accuracy with the baseline. $\dagger$: added after seeing the main results.}\label{tab:main}
+\begin{tabular}{@{}lcccccc@{}}\toprule
+Method & Familiar & New voice & Worst & Diff. & Improved & $p$\\\midrule
+Baseline & 98.2 & 81.8 & 70.5 & -- & -- & --\\
+Remember ($\lambda=-1$) & 98.2 & 80.7 & 65.9 & $-$1.0 & 2/6 & 0.47\\
+Forget ($\lambda=0.3$) & 98.0 & 80.0 & 65.5 & $-$1.8 & 1/6 & 0.16\\
+Forget ($\lambda=1$) & 97.8 & 79.9 & 64.7 & $-$1.8 & 1/6 & 0.09\\
+Forget ($\lambda=3$) & 97.4 & 79.2 & 62.5 & $-$2.6 & 1/6 & 0.06\\
+Forget, unlabeled target ($\lambda=1$) & 97.7 & 80.3 & 66.0 & $-$1.5 & 2/6 & 0.44\\
+\midrule
+Masking & 98.0 & 85.1 & 76.1 & $+$3.3 & 6/6 & 0.03\\
+Voice warp ($w=0.2$) & 95.6 & 75.9 & 65.7 & $-$5.8 & 0/6 & 0.03\\
+Mean normalization & 98.2 & 83.8 & 70.7 & $+$2.0 & 5/6 & 0.28\\
+Warp + mean normalization & 95.2 & 79.5 & 71.3 & $-$2.2 & 2/6 & 0.22\\
+Warp + forget ($\lambda=1$) & 95.5 & 74.2 & 62.8 & $-$7.5 & 1/6 & 0.06\\
+\midrule
+Voice warp ($w=0.05$)$^\dagger$ & 97.8 & 82.5 & 70.9 & $+$0.7 & 4/6 & 0.41\\
+Voice warp ($w=0.1$)$^\dagger$ & 96.6 & 80.2 & 67.7 & $-$1.6 & 3/6 & 0.41\\
+\bottomrule\end{tabular}\end{table}
+\begin{figure}[t]\centering\includegraphics[width=.92\linewidth]{methods.pdf}
+\caption{Accuracy on each held-out speaker (dots, seed average), their mean (diamond) and accuracy on familiar voices (bar). The dotted line marks the baseline.}\label{fig:methods}\end{figure}
+No. Table~\ref{tab:main} and Figure~\ref{fig:methods} show that every forgetting variant is below the baseline, and that more forgetting pressure is slightly worse. The differences are small and mostly within noise, so the safe statement is that we find no benefit. Remembering ($-1.0$ points) and forgetting ($-1.8$) are statistically indistinguishable from each other ($p=0.72$), even though they push the encoder in opposite directions. Access to unlabeled clips of the new speaker does not rescue the method either.
+
+The new speaker matters much more than the method. Baseline accuracy ranges from 71\% (\emph{george}, \emph{lucas}) to 91\% (\emph{yweweler}). Familiar-voice accuracy barely moves across methods, so ordinary test accuracy would have hidden the entire problem.
+
+\subsection{Is the speaker actually forgotten?}
+\begin{figure}[t]\centering\includegraphics[width=\linewidth]{probe.pdf}
+\caption{Left: speaker identification from the features by the classifier used during training and by fresh classifiers trained afterwards. Right: speaker information left in the features against accuracy on new voices (one point per method).}\label{fig:probe}\end{figure}
+\begin{table}[t]\centering\small
+\caption{Speaker identification accuracy (\%) from the learned features, and new-voice digit accuracy. The training adversary is scored on the same clips as the probes for the forget rows. Chance is 20\%.}\label{tab:probe}
+\begin{tabular}{@{}lcccc@{}}\toprule
+ & Training adversary & Fresh linear & Fresh MLP & New-voice acc.\\\midrule
+Baseline & -- & 76 & 93 & 81.8\\
+Remember & 100 & 100 & 100 & 80.7\\
+Forget, $\lambda=1$ & 20 & 96 & 98 & 79.9\\
+Forget, $\lambda=1$, 10 extra adversary steps$^\dagger$ & 22 & 85 & 97 & 80.8\\
+Forget, $\lambda=3$, 10 extra adversary steps$^\dagger$ & 23 & 78 & 94 & 78.2\\
+\bottomrule\end{tabular}\end{table}
+No, although it looks that way during training. The adversary ends at chance (Figure~\ref{fig:probe}, left), which would normally be reported as success. A fresh linear classifier on the same features identifies the speaker 96\% of the time, against 76\% for the baseline. The encoder has not removed the information. It has arranged it so that \emph{one particular classifier} cannot follow, and in doing so made it easier for a new one to find. This matches what Elazar and Goldberg saw in text \cite{elazar2018}, with the added twist that the leak grows.
+
+\paragraph{Was the adversary just too weak?$^\dagger$} We gave it 10 extra updates per training step (Table~\ref{tab:probe}). Linear readability falls to 85\% at $\lambda=1$ and 78\% at $\lambda=3$, so a stronger adversary does erase more than a weak one. It still leaves the speaker at least as readable as in the baseline, and accuracy on new voices falls by 0.9 and 3.6 points. The setting that forgets most is also the worst adversarial recognizer.
+
+Across all methods, the amount of speaker information left is only weakly related to new-voice accuracy (Figure~\ref{fig:probe}, right; correlation $-0.36$ over 11 methods). Masking, the best method, leaves slightly more of it than the baseline does.
+
+\subsection{Does adding variety help?}
+\paragraph{Synthetic voices.} Our proposal failed. Voice warp at $w=0.2$ lowers accuracy on every speaker ($-5.8$ points). It also lowers familiar-voice accuracy, which suggests the warped clips distort the digits themselves. Weaker settings$^\dagger$ remove the harm, but the best of them gains only 0.7 points, well within noise. Masking, included as a control, is the best method: $+3.3$ points, with all six speakers improving. Because it is the best of ten alternatives, its size is probably somewhat overestimated. Mean normalization gives $+2.0$, almost all of it from \emph{george}, which hints that part of what we call ``speaker'' is really the microphone.
+
+\begin{figure}[t]\centering\includegraphics[width=.72\linewidth]{diversity.pdf}
+\caption{Accuracy against the number of training voices, with the total fixed at 400 clips. Thin lines are individual held-out speakers.}\label{fig:div}\end{figure}
+\paragraph{Real voices.} More speakers usually also means more data, so we fixed the training set at 400 clips, balanced over digits, and varied only how many people they came from. Accuracy on a new voice rises from 51\% with one training voice to 65\%, 74\% and 77\% with two, four and five (Figure~\ref{fig:div}). Accuracy on familiar voices drops slightly, from 97\% to 95\%, since the model hears less of each person. A comparison with Table~\ref{tab:main} is informative: at five voices, five times as many clips (2000 against 400) adds about 5 points, while going from one voice to five at equal data adds 26. Voice warp does not substitute for real voices at any point, not even with a single training voice, where we expected it to help most.
+
+\subsection{Failure cases}
+\begin{figure}[t]\centering\includegraphics[width=\linewidth]{failures.pdf}
+\caption{Left: baseline confusions on the hardest new voice (row percentages, three seeds). Right: a misheard clip next to correct examples from another speaker.}\label{fig:fail}\end{figure}
+Errors are systematic, not random. For \emph{lucas}, 47\% of ``eight'' clips are heard as ``six'' and 41\% of ``nine'' as ``five'', while ``six'' is always right (Figure~\ref{fig:fail}). The spectrogram shown suggests a tempting explanation: this speaker releases the final \emph{t} of ``eight'' after a short silence, giving the clip two parts, and ``six'' also has a closure before its final \emph{s}. We tested it by detecting internal pauses automatically, and it fails. Only 30\% of \emph{lucas}'s ``eight'' clips contain such a pause, fewer than for \emph{theo} (68\%), who is recognized well. Within \emph{lucas}'s test clips, those with a pause are misheard as ``six'' no more often (38\% of 7 clips) than those without (50\% of 18). We therefore do not have an explanation for this confusion, and report the check as a caution against reading causes from single spectrograms.
+
+\section{Discussion}
+\paragraph{Did the results match our expectations?} No, on both counts. We expected forgetting to help modestly, and it did not. We expected imitated voices to help more, and they were neutral or harmful. The one part we anticipated is that variety matters, but it had to be variety from real people. Our results agree with Adi et al.\ \cite{adi2019}, who found that both adversarial and multi-task training had only a minor effect. They differ from the gains of Meng et al.\ \cite{meng2018}, whose setting is far larger (87 training speakers, noisy continuous speech). With five speakers, being unable to tell those five apart says little about a sixth.
+
+\paragraph{Limitations.}
+\begin{itemize}
+\item Six speakers is a small sample, all male, and each recorded with their own equipment. Voice, accent and microphone cannot be separated here.
+\item Single runs are noisy. New-voice accuracy varies by about 3.5 points between seeds on the same speaker, and repeating one adversarial run with a different CPU thread count, which changes only rounding, moved it by 12 points. Only averages should be compared, and differences of a point or two should not be trusted.
+\item Isolated digits and a small CNN. Large pretrained speech models may behave differently.
+\item Probes give a lower bound on what the features contain. A stronger probe could only find more.
+\item Our warp acts on the mel axis and is cruder than true vocal tract length perturbation, so its failure should not be read as a failure of that method.
+\item The follow-up experiments were chosen after seeing results, and we compared many methods without correction.
+\end{itemize}
+
+\paragraph{Lessons learned.} First, an adversary at chance is not evidence of removal: always train a fresh probe. Second, a familiar-voice test set would have rated every method here as equally excellent. Third, a plausible story told from one spectrogram did not survive a simple count. Fourth, the control beat the idea it was a control for, which we would have missed had we compared our method only with the baseline.
+
+\paragraph{Future work.} The natural next step is a dataset with many speakers, to see whether forgetting starts to pay off as the number of training voices grows, and augmentation that varies pronunciation and timing as well as frequency.
+
+\section*{Contributions and compute}
+\textbf{Rhea Shastri:} \todo{describe your own contribution here}.\\
+\textbf{Compute:} 432 training runs on a 2-core CPU machine without a GPU, about 30 seconds each and 1.8 hours in total.
+
+{\small
+\begin{thebibliography}{99}\setlength{\itemsep}{1pt}
+\bibitem{ganin2016} Y.~Ganin, E.~Ustinova, H.~Ajakan, P.~Germain, H.~Larochelle, F.~Laviolette, M.~Marchand, V.~Lempitsky. Domain-adversarial training of neural networks. JMLR 17(59), 2016.
+\bibitem{meng2018} Z.~Meng, J.~Li, Z.~Chen, Y.~Zhao, V.~Mazalov, Y.~Gong, B.-H.~Juang. Speaker-invariant training via adversarial learning. ICASSP, 2018. arXiv:1804.00732.
+\bibitem{adi2019} Y.~Adi, N.~Zeghidour, R.~Collobert, N.~Usunier, V.~Liptchinsky, G.~Synnaeve. To reverse the gradient or not: an empirical comparison of adversarial and multi-task learning in speech recognition. ICASSP, 2019. arXiv:1812.03483.
+\bibitem{elazar2018} Y.~Elazar, Y.~Goldberg. Adversarial removal of demographic attributes from text data. EMNLP, 2018. arXiv:1808.06640.
+\bibitem{jaitly2013} N.~Jaitly, G.~E.~Hinton. Vocal tract length perturbation (VTLP) improves speech recognition. ICML Workshop on Deep Learning for Audio, Speech and Language Processing, 2013.
+\bibitem{park2019} D.~S.~Park, W.~Chan, Y.~Zhang, C.-C.~Chiu, B.~Zoph, E.~D.~Cubuk, Q.~V.~Le. SpecAugment: A simple data augmentation method for automatic speech recognition. Interspeech, 2019.
+\bibitem{gulrajani2021} I.~Gulrajani, D.~Lopez-Paz. In search of lost domain generalization. ICLR, 2021.
+\bibitem{fsdd} Z.~Jackson et al. Free Spoken Digit Dataset. \url{https://github.com/Jakobovski/free-spoken-digit-dataset}.
+\end{thebibliography}}
+
+\medskip\noindent{\small\textbf{Acknowledgment.} Claude (Anthropic) was used for the experimental design, code, experiments and report drafting.}
+\end{document}
