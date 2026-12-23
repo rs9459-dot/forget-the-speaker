@@ -73,6 +73,4 @@ Build the report from the repository root: `latexmk -pdf -output-directory=repor
 | Optimizer | AdamW, 800 steps, batch 64, one-cycle peak lr 2e-3, weight decay 1e-2 |
 | Hardware | 2-core CPU, 8 GB RAM, Python 3.13, PyTorch 2.16 |
 
-## Acknowledgment
 
-Claude (Anthropic) was used for the experimental design, code, experiments and report drafting. Data: [Free Spoken Digit Dataset](https://github.com/Jakobovski/free-spoken-digit-dataset) by Zohar Jackson and contributors. Gradient reversal follows Ganin et al. (2016).
