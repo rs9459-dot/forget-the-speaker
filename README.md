@@ -1,6 +1,6 @@
 # To understand new people, should a speech recognizer forget who is speaking?
 
-Project 3, CS-GY 6953 Deep Learning, NYU Tandon, Fall 2026. The report is in [`report/report.pdf`](report/report.pdf).
+
 
 A digit recognizer trained on five people drops from 98% to 82% accuracy on a sixth. This repository tests whether adversarial training that makes the network "forget" the speaker closes that gap, compared with adding variety through augmentation or more training voices. Accuracy is always measured on a speaker the model has never heard.
 
